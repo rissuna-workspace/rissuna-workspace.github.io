@@ -1,7 +1,9 @@
 // Local-first state: localStorage for data and preferences, IndexedDB for wallpaper images.
 import { uid, todayISO, debounce } from './util.js';
+import * as C from './crypto.js';
 
 const KEY = 'rissuna.workspace.v1';
+const KEY_ENC = 'rissuna.workspace.enc'; // encrypted vault (used once a passcode is set)
 export const SCHEMA_VERSION = 1;
 
 export const DARK_BG = { bg1: '#010806', bg2: '#062a1d' };
@@ -86,6 +88,8 @@ function migrate(s) {
 export let state = null;
 
 export function load() {
+  if (state) return state; // already unlocked
+  if (isEncrypted()) throw new Error('Workspace is locked');
   try { state = migrate(JSON.parse(localStorage.getItem(KEY))); } catch { state = null; }
   if (!state) { state = seed(); saveNow(); }
   return state;
@@ -101,15 +105,29 @@ export function emit(kind = 'structure', detail) {
 
 // ---- persistence --------------------------------------------------------------------
 let lastSaved = 0;
+let writeChain = Promise.resolve();
 export function saveNow() {
+  const json = JSON.stringify(state);
+  if (vault) {
+    const v = vault;
+    writeChain = writeChain.then(async () => {
+      const { iv, ct } = await C.encryptBytes(v.key, new TextEncoder().encode(json));
+      localStorage.setItem(KEY_ENC, JSON.stringify({ v: 1, iter: v.iter, salt: v.salt, iv: C.toB64(iv), ct: C.toB64(ct) }));
+      localStorage.removeItem(KEY);
+      lastSaved = Date.now();
+      emit('saved', lastSaved);
+    }).catch((err) => { console.error('Save failed', err); emit('save-error', err); });
+    return writeChain;
+  }
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    localStorage.setItem(KEY, json);
     lastSaved = Date.now();
     emit('saved', lastSaved);
   } catch (err) {
     console.error('Save failed', err);
     emit('save-error', err);
   }
+  return Promise.resolve();
 }
 export const save = debounce(saveNow, 300);
 export const lastSavedAt = () => lastSaved;
@@ -257,7 +275,85 @@ async function tx(mode, fn) {
     t.onerror = () => rej(t.error);
   });
 }
-export const idbGet = (k) => tx('readonly', (s) => s.get(k));
-export const idbSet = (k, v) => tx('readwrite', (s) => s.put(v, k));
+const rawGet = (k) => tx('readonly', (s) => s.get(k));
+const rawSet = (k, v) => tx('readwrite', (s) => s.put(v, k));
+/** Images are encrypted at rest while a passcode is set. */
+export async function idbGet(k, v = vault) {
+  const val = await rawGet(k);
+  if (val && val.enc) {
+    if (!v) return null;
+    return new Blob([await C.decryptBytes(v.key, val.iv, val.ct)], { type: val.type || 'image/jpeg' });
+  }
+  return val;
+}
+export async function idbSet(k, blob, v = vault) {
+  if (!v) return rawSet(k, blob);
+  const { iv, ct } = await C.encryptBytes(v.key, new Uint8Array(await blob.arrayBuffer()));
+  return rawSet(k, { enc: true, iv, ct, type: blob.type });
+}
 export const idbDel = (k) => tx('readwrite', (s) => s.delete(k));
 export const idbKeys = () => tx('readonly', (s) => s.getAllKeys());
+
+// ---- Passcode lock & encryption at rest ------------------------------------------------
+let vault = null; // { key: CryptoKey, salt: base64, iter } — held in memory only while unlocked
+
+export const isEncrypted = () => { try { return !!localStorage.getItem(KEY_ENC); } catch { return false; } };
+export const isLocked = () => isEncrypted() && !vault;
+
+async function openVault(passcode) {
+  const env = JSON.parse(localStorage.getItem(KEY_ENC));
+  const key = await C.deriveKey(passcode, C.fromB64(env.salt), env.iter);
+  const data = JSON.parse(new TextDecoder().decode(await C.decryptBytes(key, C.fromB64(env.iv), C.fromB64(env.ct))));
+  return { v: { key, salt: env.salt, iter: env.iter }, data };
+}
+
+/** Throws on a wrong passcode. */
+export async function unlock(passcode) {
+  const { v, data } = await openVault(passcode);
+  vault = v;
+  state = migrate(data) || seed();
+}
+
+async function newVault(passcode) {
+  const salt = C.randomBytes(16);
+  return { key: await C.deriveKey(passcode, salt), salt: C.toB64(salt), iter: 310000 };
+}
+async function reencryptImages(from, to) {
+  for (const k of await idbKeys()) {
+    const blob = await idbGet(k, from);
+    if (blob) await idbSet(k, blob, to);
+  }
+}
+
+export async function enableEncryption(passcode) {
+  const v = await newVault(passcode);
+  await reencryptImages(null, v);
+  vault = v;
+  await saveNow();
+}
+export async function verifyPasscode(passcode) {
+  try { await openVault(passcode); return true; } catch { return false; }
+}
+export async function changePasscode(oldPass, newPass) {
+  if (!(await verifyPasscode(oldPass))) return false;
+  const v = await newVault(newPass);
+  await reencryptImages(vault, v);
+  vault = v;
+  await saveNow();
+  return true;
+}
+export async function disableEncryption(passcode) {
+  if (!(await verifyPasscode(passcode))) return false;
+  await reencryptImages(vault, null);
+  vault = null;
+  localStorage.setItem(KEY, JSON.stringify(state));
+  localStorage.removeItem(KEY_ENC);
+  emit('saved', Date.now());
+  return true;
+}
+/** Forgotten passcode: wipe everything on this device. */
+export async function eraseEverything() {
+  localStorage.removeItem(KEY_ENC);
+  localStorage.removeItem(KEY);
+  try { for (const k of await idbKeys()) await idbDel(k); } catch {}
+}

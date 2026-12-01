@@ -520,3 +520,28 @@ body:not(.ready) * { transition: none !important; }
   #print-root tr { break-inside: avoid; }
   .pr-foot { margin-top: 14px; font-size: 8px; color: #789; }
 }
+
+/* ------------------------------------------------------------------ lock screen & security */
+.lock-screen { position: fixed; inset: 0; z-index: 300; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+  padding: calc(24px + var(--safe-t)) max(16px, var(--safe-r)) calc(24px + var(--safe-b)) max(16px, var(--safe-l));
+  background: radial-gradient(110% 60% at 50% 0%, var(--bg-2), transparent 70%), var(--bg-1); transition: opacity .35s, transform .35s; }
+.lock-screen.out { opacity: 0; transform: scale(1.02); }
+.lock-card { width: min(360px, 100%); padding: 26px 22px 18px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; text-align: center; }
+.lock-ic { display: grid; place-items: center; width: 52px; height: 52px; margin: 0 auto 4px; border-radius: 50%; border: 1px solid var(--line-strong); color: var(--accent-2);
+  box-shadow: 0 0 24px -6px rgba(var(--accent-rgb), .7); }
+.lock-ic .ic { width: 22px; height: 22px; }
+.lock-msg { margin: 0 0 4px; color: var(--text-dim); font-size: 14px; }
+.lock-input { text-align: center; font-size: 18px; letter-spacing: .2em; }
+.form-error { margin: 0; min-height: 1.2em; color: var(--danger); font-size: 13px; }
+.pass-form { display: flex; flex-direction: column; gap: 10px; }
+.pass-form .muted { margin: 0 0 4px; }
+.link-btn { color: var(--text-dim); font-size: 13px; padding: 6px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.shake { animation: shake .4s; }
+@keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+.security { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-sm); border: 1px solid var(--line); }
+.security .lbl { margin: 0; }
+.security.on { border-color: var(--line-strong); background: rgba(var(--accent-rgb), .06); }
+.sec-status { display: flex; gap: 10px; align-items: flex-start; margin: 0; font-size: 13px; color: var(--text-dim); }
+.sec-status b { color: var(--text); font-weight: 500; }
+.sec-status .ic { color: var(--accent); margin-top: 1px; }
+.security .btn.sm { align-self: flex-start; }

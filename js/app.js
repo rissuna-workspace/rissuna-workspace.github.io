@@ -8,7 +8,7 @@ import { createSheet } from './sheet.js';
 import { createProjectList, newProjectFlow, renameFlow, projectMenu } from './projects.js';
 import { applyTheme, openStudio } from './appearance.js';
 import { exportCSV, exportPDF, backup, restoreFromFile } from './exporter.js';
-import { icon, openSheet, toast, actionMenu, closeMenus } from './ui.js';
+import { icon, openSheet, toast, actionMenu, closeMenus, passphraseDialog, confirmDialog } from './ui.js';
 
 S.load();
 const $ = (s) => document.querySelector(s);
@@ -146,7 +146,24 @@ const commands = {
   rename: () => S.active() && renameFlow(S.active().id),
   projmenu: (btn) => S.active() && projectMenu(btn, S.active().id, { openTheme: (s) => openStudio(s) }),
   shortcuts: () => openShortcuts(),
+  lock: () => lockNow(),
 };
+
+// ------------------------------------------------------------------ lock & auto-lock
+async function lockNow() {
+  if (!S.isEncrypted()) return;
+  S.save.flush();
+  await S.saveNow();
+  location.reload(); // drops the key from memory and shows the lock screen
+}
+function updateLockButton() { document.querySelectorAll('[data-cmd=lock]').forEach((b) => (b.hidden = !S.isEncrypted())); }
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (!S.isEncrypted()) return;
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  const min = S.state.prefs.autoLockMin ?? 5;
+  if (hiddenAt && Date.now() - hiddenAt >= min * 60000) lockNow();
+});
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-cmd]');
   if (b && commands[b.dataset.cmd]) commands[b.dataset.cmd](b);
@@ -173,7 +190,25 @@ function openMore() {
   const p = S.active();
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const body = h('div', { class: 'more' });
+  const encOn = S.isEncrypted();
+  const al = S.state.prefs.autoLockMin ?? 5;
   body.innerHTML = `
+    <div class="more-group security ${encOn ? 'on' : ''}">
+      <div class="lbl">Privacy &amp; security</div>
+      ${encOn ? `
+        <p class="sec-status">${icon('shield')}<span><b>Encrypted &amp; locked with a passcode.</b> Your projects and photos are stored encrypted on this device.</span></p>
+        <label class="lbl" for="auto-lock">Lock automatically</label>
+        <select id="auto-lock" class="field">${[[0, 'Every time I leave the app'], [1, 'After 1 minute away'], [5, 'After 5 minutes away'], [15, 'After 15 minutes away'], [60, 'After 1 hour away']]
+          .map(([v, t]) => `<option value="${v}" ${v === al ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <div class="more-grid">
+          <button class="btn primary" data-m="lock">${icon('lock')}Lock now</button>
+          <button class="btn ghost" data-m="change-pass">Change passcode</button>
+        </div>
+        <button class="btn ghost sm danger" data-m="disable-enc">Turn off encryption</button>`
+      : `
+        <p class="muted tiny">Protect this workspace with a passcode. Your projects and photos will be encrypted on this device (AES-256) and the app will ask for the passcode when opened.</p>
+        <button class="btn primary" data-m="enable-enc">${icon('lock')}Set passcode &amp; encrypt</button>`}
+    </div>
     <div class="more-group">
       <div class="lbl">Export “${esc(p?.name || '')}”</div>
       <div class="more-grid">
@@ -183,7 +218,7 @@ function openMore() {
     </div>
     <div class="more-group">
       <div class="lbl">Backup &amp; restore</div>
-      <p class="muted tiny">Everything is saved automatically on this device. Keep a backup file (for example in iCloud Drive) to move data between your iPhone and Mac or to restore it later.</p>
+      <p class="muted tiny">Everything saves automatically on this device. Backups are encrypted with a passphrase — keep them in iCloud Drive to move data between your iPhone and Mac.</p>
       <div class="more-grid">
         <button class="btn ghost" data-m="backup">${icon('export')}Back up</button>
         <label class="btn ghost file-btn">${icon('folder')}<span>Restore</span><input type="file" accept="application/json,.json" data-m="restore" hidden></label>
@@ -214,8 +249,30 @@ function openMore() {
     if (m === 'appearance') { s.close(); openStudio(); }
     if (m === 'shortcuts') { s.close(); openShortcuts(); }
     if (m === 'install' && installEvt) { installEvt.prompt(); installEvt = null; }
+    if (m === 'lock') lockNow();
+    if (m === 'enable-enc') {
+      const pass = await passphraseDialog({ title: 'Set passcode', twice: true, confirm: 'Encrypt workspace',
+        message: '<b>Important:</b> if you forget this passcode your data cannot be recovered. Keep an encrypted backup somewhere safe.' });
+      if (!pass) return;
+      await S.enableEncryption(pass);
+      toast('Workspace encrypted'); s.close(); updateLockButton();
+    }
+    if (m === 'change-pass') {
+      const old = await passphraseDialog({ title: 'Current passcode', minLength: 1, confirm: 'Next', check: (p) => S.verifyPasscode(p) });
+      if (!old) return;
+      const next = await passphraseDialog({ title: 'New passcode', twice: true, confirm: 'Change passcode' });
+      if (!next) return;
+      if (await S.changePasscode(old, next)) { toast('Passcode changed'); s.close(); }
+    }
+    if (m === 'disable-enc') {
+      const ok = await confirmDialog({ title: 'Turn off encryption?', message: 'Your workspace will be stored unencrypted on this device and will no longer ask for a passcode.', confirm: 'Turn off', danger: true });
+      if (!ok) return;
+      const pass = await passphraseDialog({ title: 'Confirm passcode', minLength: 1, confirm: 'Turn off encryption', check: (p) => S.verifyPasscode(p) });
+      if (pass && await S.disableEncryption(pass)) { toast('Encryption turned off'); s.close(); updateLockButton(); }
+    }
   });
   body.addEventListener('change', async (e) => {
+    if (e.target.id === 'auto-lock') { S.state.prefs.autoLockMin = +e.target.value; S.save(); toast('Auto-lock updated'); }
     if (e.target.id === 'def-cur') { S.state.prefs.currency = e.target.value; S.save(); toast(`New projects will use ${e.target.value}`); }
     if (e.target.dataset.m === 'restore' && e.target.files[0]) { if (await restoreFromFile(e.target.files[0])) s.close(); }
   });
@@ -289,6 +346,7 @@ renderRingSide();
 renderProjectBar();
 updateValues();
 updateHistoryButtons();
+updateLockButton();
 requestAnimationFrame(() => document.body.classList.add('ready'));
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

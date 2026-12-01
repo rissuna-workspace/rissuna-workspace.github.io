@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>RISSUNA Workspace</title>
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
   <meta name="description" content="Personal budgeting, planning and project workspace.">
   <meta name="theme-color" content="#010806">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -48,6 +50,7 @@
           <button class="icon-btn" data-cmd="redo" data-icon="redo" aria-label="Redo" title="Redo (⇧⌘Z)"></button>
           <button class="icon-btn" data-cmd="export" data-icon="export" aria-label="Export" title="Export"></button>
           <button class="icon-btn" data-cmd="appearance" data-icon="palette" aria-label="Appearance Studio" title="Appearance Studio"></button>
+          <button class="icon-btn" data-cmd="lock" data-icon="lock" aria-label="Lock now" title="Lock now" hidden></button>
           <button class="icon-btn" data-cmd="shortcuts" data-icon="keyboard" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"></button>
         </div>
       </header>
@@ -112,6 +115,6 @@
   <div id="layer"></div>
   <div id="print-root" aria-hidden="true"></div>
   <noscript>RISSUNA Workspace needs JavaScript enabled.</noscript>
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/boot.js"></script>
 </body>
 </html>

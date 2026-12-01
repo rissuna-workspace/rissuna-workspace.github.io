@@ -51,6 +51,16 @@ node --test tests/calc.test.mjs          # calculations
 node tests/e2e.cjs http://localhost:8080/ # full browser test, Mac + iPhone layouts (needs Playwright)
 ```
 
+## Privacy & security
+- **Your data stays on your device.** The hosted site only serves the app's code. Your projects never leave your device.
+- **Passcode and encryption at rest** (More → Privacy & security). Projects, preferences and wallpaper photos are encrypted
+  with AES-256-GCM, using a key derived from your passcode with PBKDF2-SHA256 (310,000 iterations). The key is held only in memory
+  while the app is unlocked. Auto-lock can be set from "every time I leave" up to 1 hour.
+  A forgotten passcode cannot be recovered, so keep an encrypted backup.
+- **Backups are always encrypted** with a passphrase you choose (a `.rissuna.json` file).
+- **Not indexed:** `noindex` meta, `robots.txt` and no referrer, so the site only reaches people you send the link to.
+  Host it from a private repository at an address that is hard to guess.
+
 ## Cross-device sync (investigation, not implemented yet)
 Data currently lives on each device: `localStorage` for data and IndexedDB for wallpapers.
 Lightweight options, from simplest to most automatic:

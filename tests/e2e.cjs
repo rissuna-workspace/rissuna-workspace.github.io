@@ -8,10 +8,10 @@ const BASE = process.argv[2] || 'http://localhost:8080/';
 const OUT = process.argv[3] || path.join(__dirname, 'output');
 fs.mkdirSync(OUT, { recursive: true });
 
-let passed = 0, failed = 0;
+let passed = 0, failed = 0, curPage = null;
 async function step(name, fn) {
   try { await fn(); passed++; console.log('  ✓', name); }
-  catch (e) { failed++; console.log('  ✗', name, '\n     ', e.message.split('\n')[0]); }
+  catch (e) { failed++; console.log('  ✗', name, '\n     ', e.message.split('\n')[0]); await curPage?.screenshot({ path: path.join(OUT, `fail-${failed}.png`) }).catch(() => {}); }
 }
 function eq(a, b, msg = '') { if (a !== b) throw new Error(`${msg} expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); }
 function ok(v, msg) { if (!v) throw new Error(msg || 'assertion failed'); }
@@ -36,7 +36,7 @@ async function paste(p, selector, data) {
   // =========================================================== MAC
   console.log('\nMac layout (1440×900)');
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, locale: 'en-GB' });
-  const p = await ctx.newPage();
+  const p = await ctx.newPage(); curPage = p;
   p.on('pageerror', (e) => errors.push('mac: ' + e.message));
   await p.goto(BASE);
   await p.evaluate(() => { localStorage.clear(); indexedDB.deleteDatabase('rissuna-workspace'); });
@@ -311,19 +311,105 @@ async function paste(p, selector, data) {
   });
 
   let backupFile;
-  await step('backup and restore', async () => {
-    const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => import('./js/exporter.js').then((m) => m.backup()))]);
+  await step('backup is encrypted; restore needs the passphrase', async () => {
+    await p.click('.side-foot [data-cmd=more]');
+    await p.click('[data-m=backup]');
+    await p.fill('.backdrop.open .pass-form input >> nth=0', 'backup-pass-1');
+    await p.fill('.backdrop.open .pass-form input >> nth=1', 'backup-pass-1');
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.backdrop.open .pass-form .btn.primary')]);
     backupFile = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(backupFile);
-    const data = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
-    eq(data.app, 'rissuna-workspace');
-    ok(data.wallpapers.wallpaper?.startsWith('data:image'), 'wallpaper included');
+    const raw = fs.readFileSync(backupFile, 'utf8');
+    const data = JSON.parse(raw);
+    eq(data.encrypted, true);
+    ok(!raw.includes('Oak desk') && !raw.includes('Studio Refresh'), 'no readable project data in backup');
+    await p.keyboard.press('Escape');
     // wreck the data, then restore
     await p.evaluate(() => { const S = window.__rissuna.S; S.deleteProject(S.state.projects[0].id); });
+    eq(await p.locator('.side-projects .pitem').count(), 1);
     await p.click('.side-foot [data-cmd=more]');
     await p.setInputFiles('input[data-m=restore]', backupFile);
-    await p.click('.sheet .btn.danger');
-    await p.waitForTimeout(500);
+    await p.fill('.backdrop.open .pass-form input', 'wrong-passphrase');
+    await p.click('.backdrop.open .pass-form .btn.primary');
+    await p.waitForSelector('.form-error:has-text("not correct")');
+    await p.fill('.backdrop.open .pass-form input', 'backup-pass-1');
+    await p.click('.backdrop.open .pass-form .btn.primary');
+    await p.click('.sheet .btn.danger:has-text("Restore")');
+    await p.waitForTimeout(600);
     eq(await p.locator('.side-projects .pitem').count(), 2);
+    ok(await p.evaluate(async () => !!(await window.__rissuna.S.idbGet('wallpaper'))?.size), 'wallpaper restored');
+  });
+
+  await step('set passcode: data and photos encrypted at rest', async () => {
+    await p.keyboard.press('Escape').catch(() => {});
+    await p.click('.side-foot [data-cmd=more]');
+    await p.click('[data-m=enable-enc]');
+    await p.fill('.backdrop.open .pass-form input >> nth=0', 'orbit-2026');
+    await p.fill('.backdrop.open .pass-form input >> nth=1', 'orbit-2026');
+    await p.click('.backdrop.open .pass-form .btn.primary');
+    await p.waitForSelector('#toast.show:has-text("Workspace encrypted")');
+    const stored = await p.evaluate(async () => {
+      const ls = { plain: localStorage.getItem('rissuna.workspace.v1'), enc: localStorage.getItem('rissuna.workspace.enc') };
+      const db = await new Promise((r) => { const q = indexedDB.open('rissuna-workspace'); q.onsuccess = () => r(q.result); });
+      const recs = await new Promise((r) => { const q = db.transaction('blobs').objectStore('blobs').getAll(); q.onsuccess = () => r(q.result); });
+      return { ...ls, imgs: recs.map((x) => !!x.enc) };
+    });
+    eq(stored.plain, null, 'plain copy removed');
+    ok(stored.enc && !stored.enc.includes('Studio') && !stored.enc.includes('Oak'), 'vault unreadable');
+    ok(stored.imgs.length && stored.imgs.every(Boolean), 'images encrypted');
+    ok(await p.locator('.tb-right [data-cmd=lock]').isVisible(), 'lock button shown');
+  });
+
+  await step('lock screen: wrong passcode rejected, right one opens', async () => {
+    await p.click('.tb-right [data-cmd=lock]');
+    await p.waitForSelector('.lock-screen');
+    eq(await p.locator('#sheet .grid').count(), 0, 'app hidden while locked');
+    await p.screenshot({ path: path.join(OUT, 'mac-lock.png') });
+    await p.fill('.lock-input', 'nope-nope');
+    await p.click('.lock-card .btn.primary');
+    await p.waitForSelector('.form-error:has-text("Incorrect")');
+    await p.fill('.lock-input', 'orbit-2026');
+    await p.click('.lock-card .btn.primary');
+    await p.waitForSelector('#sheet .grid');
+    eq(await p.locator('.side-projects .pitem').count(), 2);
+    ok(await p.evaluate(async () => (await window.__rissuna.S.idbGet('wallpaper'))?.type === 'image/jpeg'), 'photo decrypts');
+  });
+
+  await step('edits save encrypted and survive relock', async () => {
+    await p.locator('#sheet .rows .row').nth(0).locator('[data-f=notes]').fill('secret note');
+    await p.waitForTimeout(600);
+    ok(!(await p.evaluate(() => localStorage.getItem('rissuna.workspace.enc'))).includes('secret note'), 'note not readable');
+    await p.reload();
+    await p.fill('.lock-input', 'orbit-2026');
+    await p.press('.lock-input', 'Enter');
+    await p.waitForSelector('#sheet .grid');
+    eq(await p.locator('#sheet .rows .row').nth(0).locator('[data-f=notes]').inputValue(), 'secret note');
+  });
+
+  await step('change passcode, then turn encryption off', async () => {
+    await p.click('.side-foot [data-cmd=more]');
+    await p.click('[data-m=change-pass]');
+    await p.fill('.backdrop.open .pass-form input', 'orbit-2026');
+    await p.click('.backdrop.open .pass-form .btn.primary');
+    await p.waitForSelector('.sheet-title:has-text("New passcode")');
+    await p.fill('.backdrop.open .pass-form input >> nth=0', 'nebula-77');
+    await p.fill('.backdrop.open .pass-form input >> nth=1', 'nebula-77');
+    await p.click('.backdrop.open .pass-form .btn.primary');
+    await p.waitForSelector('#toast.show:has-text("Passcode changed")');
+    await p.reload();
+    await p.fill('.lock-input', 'orbit-2026'); await p.press('.lock-input', 'Enter');
+    await p.waitForSelector('.form-error:has-text("Incorrect")');
+    await p.fill('.lock-input', 'nebula-77'); await p.press('.lock-input', 'Enter');
+    await p.waitForSelector('#sheet .grid');
+    await p.click('.side-foot [data-cmd=more]');
+    await p.click('[data-m=disable-enc]');
+    await p.click('.sheet.small .btn.danger:has-text("Turn off")');
+    await p.fill('.backdrop.open .pass-form input', 'nebula-77');
+    await p.click('.backdrop.open .pass-form .btn.primary');
+    await p.waitForSelector('#toast.show:has-text("Encryption turned off")');
+    eq(await p.evaluate(() => localStorage.getItem('rissuna.workspace.enc')), null);
+    await p.reload(); await p.waitForSelector('#sheet .grid');
+    eq(await p.locator('.lock-screen').count(), 0);
+    ok(await p.evaluate(async () => (await window.__rissuna.S.idbGet('wallpaper')) instanceof Blob), 'photo decrypted back to plain');
   });
 
   await step('works offline after first load (service worker)', async () => {

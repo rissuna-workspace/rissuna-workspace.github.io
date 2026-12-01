@@ -26,6 +26,8 @@ const ICONS = {
   select: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M14 7h7M14 17h7"/>',
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   ring: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  shield: '<path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/>',
 };
 
@@ -134,4 +136,33 @@ export function toast(msg, { action, onAction, ms = 2600 } = {}) {
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/** Ask for a passcode/passphrase. With twice=true the user must type it twice. Resolves to the string or null. */
+export function passphraseDialog({ title, message = '', twice = false, confirm = 'Continue', minLength = 6, label = 'Passcode', check }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const a = h('input', { class: 'field', type: 'password', autocomplete: twice ? 'new-password' : 'current-password', 'aria-label': label, placeholder: label });
+    const b = twice ? h('input', { class: 'field', type: 'password', autocomplete: 'new-password', 'aria-label': `Repeat ${label.toLowerCase()}`, placeholder: `Repeat ${label.toLowerCase()}` }) : null;
+    const err = h('p', { class: 'form-error', role: 'alert' });
+    const submit = h('button', { type: 'submit', class: 'btn primary' }, confirm);
+    const form = h('form', { class: 'pass-form', onsubmit: async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      if (a.value.length < minLength) { err.textContent = `Use at least ${minLength} characters.`; return; }
+      if (b && a.value !== b.value) { err.textContent = 'The two entries don’t match.'; return; }
+      if (check) {
+        submit.disabled = true;
+        const ok = await check(a.value);
+        submit.disabled = false;
+        if (!ok) { err.textContent = 'That passcode is not correct.'; a.select(); return; }
+      }
+      finish(a.value);
+    } },
+      message ? h('p', { class: 'muted', html: message }) : null, a, b, err,
+      h('div', { class: 'sheet-actions' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => finish(null) }, 'Cancel'), submit));
+    const s = openSheet({ title, body: form, className: 'small', onClose: () => !done && resolve(null) });
+    function finish(v) { done = true; resolve(v); s.close(); }
+    setTimeout(() => a.focus(), 60);
+  });
 }

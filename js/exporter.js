@@ -3,7 +3,8 @@ import * as S from './store.js';
 import { rowsToCSV, rowTotal, summarize, progressFor } from './calc.js';
 import { download, safeName, money, fmtDate, esc, todayISO } from './util.js';
 import { orbitSVG } from './logo.js';
-import { toast, confirmDialog } from './ui.js';
+import { toast, confirmDialog, passphraseDialog } from './ui.js';
+import { sealWithPassphrase, openWithPassphrase } from './crypto.js';
 import { forgetWallpaperCache, applyTheme } from './appearance.js';
 
 export function exportCSV(p = S.active()) {
@@ -58,25 +59,48 @@ export function exportPDF(p = S.active()) {
 }
 
 // ---- Backup / restore ---------------------------------------------------------
+function dataURLToBlob(url) {
+  const [head, b64] = url.split(',');
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: head.match(/data:([^;]+)/)?.[1] || 'image/jpeg' });
+}
 const blobToDataURL = (b) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
 
-export async function backup({ includeImages = true } = {}) {
+/** Backups are always encrypted with a passphrase you choose. */
+export async function backup() {
+  const pass = await passphraseDialog({
+    title: 'Encrypted backup', twice: true, label: 'Backup passphrase', confirm: 'Create backup',
+    message: 'Choose a passphrase for this backup file. You will need it to restore. It can be the same as your app passcode.',
+  });
+  if (!pass) return;
   const wallpapers = {};
-  if (includeImages) {
-    try {
-      for (const k of await S.idbKeys()) { const b = await S.idbGet(k); if (b) wallpapers[k] = await blobToDataURL(b); }
-    } catch {}
-  }
-  const data = { app: 'rissuna-workspace', version: S.SCHEMA_VERSION, exportedAt: new Date().toISOString(), state: S.state, wallpapers };
-  download(`rissuna-backup-${todayISO()}.json`, JSON.stringify(data), 'application/json');
-  toast('Backup saved');
+  try {
+    for (const k of await S.idbKeys()) { const b = await S.idbGet(k); if (b) wallpapers[k] = await blobToDataURL(b); }
+  } catch {}
+  const payload = await sealWithPassphrase(pass, { state: S.state, wallpapers });
+  const data = { app: 'rissuna-workspace', version: S.SCHEMA_VERSION, exportedAt: new Date().toISOString(), encrypted: true, payload };
+  download(`rissuna-backup-${todayISO()}.rissuna.json`, JSON.stringify(data), 'application/json');
+  toast('Encrypted backup saved');
 }
 
 export async function restoreFromFile(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch { toast('That file could not be read'); return false; }
-  if (data?.app !== 'rissuna-workspace' || !data.state?.projects) { toast('Not a RISSUNA Workspace backup'); return false; }
-  const n = data.state.projects.length;
+  if (data?.app !== 'rissuna-workspace') { toast('Not a RISSUNA Workspace backup'); return false; }
+  let content = data; // older unencrypted backups: { state, wallpapers }
+  if (data.encrypted) {
+    let opened = null;
+    const pass = await passphraseDialog({
+      title: 'Unlock backup', label: 'Backup passphrase', confirm: 'Unlock', minLength: 1,
+      message: 'Enter the passphrase used when this backup was made.',
+      check: async (p) => { try { opened = await openWithPassphrase(p, data.payload); return true; } catch { return false; } },
+    });
+    if (!pass || !opened) return false;
+    content = opened;
+  }
+  if (!content.state?.projects) { toast('This backup is empty or damaged'); return false; }
+  const n = content.state.projects.length;
   const ok = await confirmDialog({
     title: 'Restore backup?',
     message: `This replaces everything on this device with the backup from ${new Date(data.exportedAt).toLocaleString('en-GB')} (${n} project${n === 1 ? '' : 's'}).`,
@@ -85,10 +109,10 @@ export async function restoreFromFile(file) {
   if (!ok) return false;
   try {
     for (const k of await S.idbKeys()) await S.idbDel(k);
-    for (const [k, url] of Object.entries(data.wallpapers || {})) await S.idbSet(k, await (await fetch(url)).blob());
+    for (const [k, url] of Object.entries(content.wallpapers || {})) await S.idbSet(k, dataURLToBlob(url));
   } catch {}
   forgetWallpaperCache();
-  S.replaceState(data.state);
+  S.replaceState(content.state);
   applyTheme();
   toast('Backup restored');
   return true;

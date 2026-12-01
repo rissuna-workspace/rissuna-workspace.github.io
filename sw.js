@@ -1,8 +1,8 @@
 // RISSUNA Workspace service worker — offline app shell (cache-first, updated in the background).
-const VERSION = 'rissuna-v1.0.0';
+const VERSION = 'rissuna-v1.1.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/store.js', 'js/calc.js', 'js/util.js', 'js/ui.js', 'js/logo.js', 'js/ring.js',
+  'js/app.js', 'js/boot.js', 'js/crypto.js', 'js/store.js', 'js/calc.js', 'js/util.js', 'js/ui.js', 'js/logo.js', 'js/ring.js',
   'js/sheet.js', 'js/projects.js', 'js/appearance.js', 'js/exporter.js', 'js/drag.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];

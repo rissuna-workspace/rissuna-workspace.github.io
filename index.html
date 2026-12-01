@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en-GB" data-mode="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>RISSUNA Workspace</title>
+  <meta name="description" content="Personal budgeting, planning and project workspace.">
+  <meta name="theme-color" content="#010806">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RISSUNA">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="bg" aria-hidden="true">
+    <div class="bg-base"></div>
+    <div class="bg-photo"></div>
+    <div class="bg-veil"></div>
+    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
+  </div>
+
+  <div class="app">
+    <aside class="sidebar glass" id="sidebar" aria-label="Projects">
+      <div class="side-head">
+        <span class="eyebrow">Projects</span>
+        <button class="icon-btn" data-cmd="sidebar" data-icon="sidebar" aria-label="Collapse sidebar" title="Collapse sidebar (⌘\)"></button>
+      </div>
+      <div id="side-projects" class="side-projects"></div>
+      <div class="side-foot">
+        <button class="btn ghost sm" data-cmd="appearance" data-icon="palette">Appearance</button>
+        <button class="btn ghost sm" data-cmd="more" data-icon="settings">More</button>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <header class="topbar">
+        <div class="tb-left">
+          <button class="icon-btn desk-only side-open" data-cmd="sidebar" data-icon="sidebar" aria-label="Toggle sidebar" title="Toggle sidebar (⌘\)"></button>
+        </div>
+        <div class="tb-center" id="brand"></div>
+        <div class="tb-right desk-only">
+          <button class="icon-btn" data-cmd="undo" data-icon="undo" aria-label="Undo" title="Undo (⌘Z)"></button>
+          <button class="icon-btn" data-cmd="redo" data-icon="redo" aria-label="Redo" title="Redo (⇧⌘Z)"></button>
+          <button class="icon-btn" data-cmd="export" data-icon="export" aria-label="Export" title="Export"></button>
+          <button class="icon-btn" data-cmd="appearance" data-icon="palette" aria-label="Appearance Studio" title="Appearance Studio"></button>
+          <button class="icon-btn" data-cmd="shortcuts" data-icon="keyboard" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"></button>
+        </div>
+      </header>
+
+      <div class="proj-bar">
+        <button class="proj-switch" data-cmd="projswitch" aria-label="Choose project" title="">
+          <span class="proj-name-wrap"><span class="eyebrow mob-only">Project</span><span id="proj-name" class="proj-name"></span></span>
+          <span class="mob-only chev" data-icon="chevron"></span>
+        </button>
+        <div class="proj-meta">
+          <span id="proj-dates" class="proj-dates desk-only"></span>
+          <span id="save-state" class="save-state">Saved</span>
+        </div>
+        <div class="proj-actions">
+          <button class="icon-btn mob-only" data-cmd="undo" data-icon="undo" aria-label="Undo"></button>
+          <button class="icon-btn mob-only" data-cmd="redo" data-icon="redo" aria-label="Redo"></button>
+          <button class="icon-btn" data-cmd="projmenu" data-icon="more" aria-label="Project options" title="Project options"></button>
+        </div>
+      </div>
+
+      <section class="hero">
+        <div class="ring-panel glass" id="ring-panel">
+          <button class="ring-inline" id="ring-inline" aria-label="Expand progress ring">
+            <span class="ring-mini" id="ring-mini"></span><span id="ring-inline-text" class="ring-inline-text"></span>
+          </button>
+          <div class="ring-host" id="ring"></div>
+          <div class="ring-side" id="ring-side">
+            <div class="seg small ring-modes" role="group" aria-label="Progress mode">
+              <button data-mode="tasks">Tasks</button><button data-mode="budget">Budget</button><button data-mode="savings">Savings</button>
+            </div>
+            <div class="savings" id="savings-fields" hidden>
+              <label class="fld"><span>Savings goal</span><input id="savingsGoal" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+              <label class="fld"><span>Saved so far</span><input id="savedAmount" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+            </div>
+          </div>
+          <button class="icon-btn ring-toggle" id="ring-toggle" data-icon="chevron" aria-label="Collapse progress ring" aria-expanded="true"></button>
+        </div>
+        <div class="summary" id="summary"></div>
+      </section>
+
+      <section id="sheet" class="sheet-host" aria-label="Project sheet"></section>
+      <div class="bottom-spacer"></div>
+    </main>
+  </div>
+
+  <div class="totalbar glass" id="totalbar" role="status">
+    <div class="tb-tot">
+      <span class="eyebrow">Grand total</span>
+      <b id="tb-grand"></b>
+    </div>
+    <div class="tb-sub"><span id="tb-est"></span><span id="tb-count"></span></div>
+  </div>
+  <button class="fab" data-cmd="add" aria-label="Add item" title="Add item (⌘↵)"><svg viewBox="0 0 24 24" class="ic"><path d="M12 5v14M5 12h14"/></svg></button>
+
+  <nav class="bottomnav glass" aria-label="Main">
+    <button class="nav-btn active" data-cmd="__workspace" onclick="scrollTo({top:0,behavior:'smooth'})" data-icon="grid"><span>Workspace</span></button>
+    <button class="nav-btn" data-cmd="projects" data-icon="folder"><span>Projects</span></button>
+    <button class="nav-btn" data-cmd="appearance" data-icon="palette"><span>Appearance</span></button>
+    <button class="nav-btn" data-cmd="more" data-icon="settings"><span>More</span></button>
+  </nav>
+
+  <div id="layer"></div>
+  <div id="print-root" aria-hidden="true"></div>
+  <noscript>RISSUNA Workspace needs JavaScript enabled.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

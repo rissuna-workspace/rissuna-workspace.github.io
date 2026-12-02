@@ -20,6 +20,25 @@ const text = (p, sel) => p.locator(sel).first().innerText();
 const rowCount = (p) => p.locator('#sheet .rows .row').count();
 const project = (p) => p.evaluate(() => JSON.parse(JSON.stringify(window.__rissuna.S.active())));
 
+// Test fixture: a project with known figures (the shipped example project has none).
+async function installFixture(page) {
+  await page.goto(BASE + 'robots.txt'); // same site, no app running (the app saves on close)
+  await page.evaluate(() => {
+    localStorage.clear(); indexedDB.deleteDatabase('rissuna-workspace');
+    const d = new Date();
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const row = (o) => ({ id: Math.random().toString(36).slice(2, 12), done: false, date, item: '', qty: null, unit: null, notes: '', ...o });
+    const p = { id: 'fixture1', name: 'Studio Refresh', createdAt: Date.now(), updatedAt: Date.now(), currency: 'GBP', budget: 1500,
+      savingsGoal: null, savedAmount: null, progressMode: 'tasks', themeEnabled: false, theme: null, rows: [
+        row({ item: 'Oak desk', qty: 1, unit: 420, done: true, notes: 'Collected Saturday' }),
+        row({ item: 'Desk lamp', qty: 2, unit: 64.5 }),
+        row({ item: 'Acoustic panels', qty: 6, unit: 32 }),
+        row({ item: 'Book the electrician', notes: 'Task — no cost yet' })] };
+    localStorage.setItem('rissuna.workspace.v1', JSON.stringify({ version: 1, projects: [p], activeId: p.id, prefs: {} }));
+  });
+  await page.goto(BASE);
+}
+
 async function paste(p, selector, data) {
   await p.evaluate(([sel, d]) => {
     const el = sel ? document.querySelector(sel) : document.body;
@@ -41,6 +60,18 @@ async function paste(p, selector, data) {
   await p.goto(BASE);
   await p.evaluate(() => { localStorage.clear(); indexedDB.deleteDatabase('rissuna-workspace'); });
   await p.reload();
+  await p.waitForSelector('#sheet .grid');
+
+  await step('first run shows a generic example project with no figures', async () => {
+    const pr = await project(p);
+    eq(pr.name, 'Example project');
+    eq(pr.budget, null);
+    ok(pr.rows.every((r) => r.qty === null && r.unit === null), 'no quantities or prices');
+    eq(await text(p, '[data-v=estimated]'), '£0.00');
+    eq(await text(p, '[data-v=remaining]'), '—');
+  });
+
+  await installFixture(p);
   await p.waitForSelector('#sheet .grid');
 
   await step('seeded project loads with branding, ring and 4 rows', async () => {
@@ -441,6 +472,9 @@ async function paste(p, selector, data) {
   const m = await ictx.newPage();
   m.on('pageerror', (e) => errors.push('iphone: ' + e.message));
   await m.goto(BASE);
+  await m.waitForSelector('#sheet .cards');
+  await m.screenshot({ path: path.join(OUT, 'iphone-example.png') });
+  await installFixture(m);
   await m.waitForSelector('#sheet .cards');
   await m.waitForTimeout(800);
   await m.screenshot({ path: path.join(OUT, 'iphone.png') });

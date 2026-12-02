@@ -48,15 +48,16 @@ export function newProject(name = 'Untitled project') {
   };
 }
 
+/** First-run example: clearly generic, no figures — safe to share with anyone. */
 function seed() {
-  const p = newProject('Studio Refresh');
+  const p = newProject('Example project');
   p.currency = 'GBP';
-  p.budget = 1500;
   p.rows = [
-    newRow({ item: 'Oak desk', qty: 1, unit: 420, done: true, notes: 'Collected Saturday' }),
-    newRow({ item: 'Desk lamp', qty: 2, unit: 64.5 }),
-    newRow({ item: 'Acoustic panels', qty: 6, unit: 32 }),
-    newRow({ item: 'Book the electrician', notes: 'Task — no cost yet' }),
+    newRow({ item: 'This is an example project', notes: 'Delete it from the ⋯ menu when you are ready' }),
+    newRow({ item: 'Tap + to add your own items', notes: 'Items can be things to buy or tasks to do' }),
+    newRow({ item: 'Add a quantity and unit price', notes: 'Totals and your budget update automatically' }),
+    newRow({ item: 'Tick an item when it’s done', done: true, notes: 'Completed items fill the progress ring' }),
+    newRow({ item: 'Create your first project', notes: 'Projects → New' }),
   ];
   return {
     version: SCHEMA_VERSION,

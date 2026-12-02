@@ -1,5 +1,5 @@
 // RISSUNA Workspace service worker — offline app shell (cache-first, updated in the background).
-const VERSION = 'rissuna-v1.1.1';
+const VERSION = 'rissuna-v1.2.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/boot.js', 'js/crypto.js', 'js/store.js', 'js/calc.js', 'js/util.js', 'js/ui.js', 'js/logo.js', 'js/ring.js',
